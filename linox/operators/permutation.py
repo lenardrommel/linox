@@ -15,8 +15,7 @@ import jax.numpy as jnp
 
 from linox._types import ArrayLike
 from linox.operators.base import LinearOperator
-
-DTYPE = jnp.float32
+from linox.utils.array import default_floating_dtype
 
 
 @partial(jnp.vectorize, signature="(n,k),(n)->(n,k)")
@@ -52,15 +51,11 @@ class Permutation(LinearOperator):
 
     def __init__(self, perm: ArrayLike, perm_inv: ArrayLike | None = None) -> None:
         self._perm = jnp.asarray(perm, dtype=jnp.int32)
-        self._perm_inv = (
-            jnp.asarray(perm_inv, dtype=jnp.int32)
-            if perm_inv is not None
-            else jnp.argsort(self._perm, axis=-1)
-        )
+        self._perm_inv = jnp.asarray(perm_inv, dtype=jnp.int32) if perm_inv is not None else jnp.argsort(self._perm, axis=-1)
         perm_size = self._perm.shape[-1]
         super().__init__(
             shape=(*self._perm.shape[:-1], perm_size, perm_size),
-            dtype=DTYPE,  # Otherwise operation not allowed
+            dtype=default_floating_dtype(),  # Otherwise operation not allowed
         )
 
     # def _matmul(self, x: jnp.ndarray) -> jnp.ndarray:

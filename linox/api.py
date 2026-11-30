@@ -13,6 +13,25 @@ from .config import is_debug, set_debug
 from .linalg import functions as _functions_module
 from .linalg import spectral as _spectral_module
 from .linalg import trace as _trace_module
+from .linalg.approx.arnoldi import arnoldi_iteration, arnoldi_matrix_function
+from .linalg.approx.hutchinson import (
+    hutchinson_diagonal,
+    hutchinson_trace,
+    hutchinson_trace_and_diagonal,
+)
+from .linalg.approx.lanczos import (
+    lanczos_eigh,
+    lanczos_matrix_function,
+    lanczos_tridiag,
+)
+from .linalg.approx.lsmr import lsmr_solve
+from .linalg.approx.slq import slq, slq_logdet
+from .linalg.functions import stochastic_lanczos_quadrature
+from .linalg.solution import RESULTS, LinearSolveError, Solution
+from .linalg.solution import RESULTS as _RESULTS
+from .linalg.solution import check_result as _check_result
+from .linalg.solution import residual_result as _residual_result
+from .linalg.spectral import lanczos_bidiag, svd_partial
 
 # Arithmetic operators (for export compatibility)
 from .operators.arithmetic import (
@@ -22,6 +41,7 @@ from .operators.arithmetic import (
     PseudoInverseLinearOperator,
     ScaledLinearOperator,
     TransposedLinearOperator,
+    cholesky,
     congruence_transform,
     diagonal,
     is_hermitian,
@@ -36,10 +56,12 @@ from .operators.arithmetic import (
     lpow,
     lpsolve,
     lqr,
+    lu_factor,
+    lu_solve,
+    psolve,
+    qr,
     symmetrize,
 )
-from .operators.arithmetic import InverseLinearOperator as Inverse  # Alias for inv()
-from .operators.arithmetic import PseudoInverseLinearOperator as PseudoInverse
 from .operators.arithmetic import leigh as _leigh_impl
 from .operators.arithmetic import lsolve as _lsolve_impl
 from .operators.arithmetic import lsqrt as _lsqrt_impl
@@ -56,7 +78,7 @@ from .operators.dense import Matrix
 from .operators.diagonal import Diagonal
 from .operators.eigen import EigenD
 from .operators.isotropic import IsotropicAdditiveLinearOperator
-from .operators.kron import Kronecker
+from .operators.kron import Kronecker, KroneckerSelectedEigenvectors, topk_eigh
 from .operators.lowrank import (
     IsotropicScalingPlusSymmetricLowRank,
     LowRank,
@@ -75,19 +97,24 @@ from .operators.wrappers import (
     assume_symmetric,
 )
 from .utils import array as _array_module
-from .utils.array import _broadcast_shapes, allclose
+
+# Not part of the public API; re-exported only because `linox._broadcast_shapes`
+# was importable in earlier releases.
+from .utils.array import _broadcast_shapes as _broadcast_shapes
+from .utils.array import allclose
+from .utils.debug import inspect_run, linop_graph
 from .utils.validation import ValidationError, validate
 
 # Type aliases
 ArrayLike = jax.Array | Any
-LinearyOperatorLike = LinearOperator | ArrayLike
+LinearlyOperatorLike = LinearOperator | ArrayLike
 Int = int
 
 
 __all__ = [
     "PSD",
+    "RESULTS",
     "SPD",
-    # Arithmetic Classes
     "AddLinearOperator",
     "BlockDiagonal",
     "BlockMatrix",
@@ -99,10 +126,10 @@ __all__ = [
     "IsotropicAdditiveLinearOperator",
     "IsotropicScalingPlusSymmetricLowRank",
     "Kronecker",
-    # Core Classes
+    "KroneckerSelectedEigenvectors",
     "LinearOperator",
+    "LinearSolveError",
     "LowRank",
-    # Classes Exported (Compatibility/Typing)
     "Matrix",
     "Ones",
     "Permutation",
@@ -111,30 +138,34 @@ __all__ = [
     "PseudoInverseLinearOperator",
     "Scalar",
     "ScaledLinearOperator",
+    "Solution",
     "Sym",
     "SymmetricLowRank",
     "Toeplitz",
     "TransposedLinearOperator",
-    # Utils / Debug / Misc
     "ValidationError",
     "Zero",
-    "_broadcast_shapes",
     "allclose",
+    "arnoldi_iteration",
+    "arnoldi_matrix_function",
     "as_linop",
     "assume_psd",
     "assume_spd",
     "assume_symmetric",
     "block_diag",
     "bmat",
+    "cholesky",
     "congruence_transform",
     "det",
     "diag",
     "diagonal",
-    # Linalg Functions
     "eigh",
     "exp",
-    # Creation
     "eye",
+    "hutchinson_diagonal",
+    "hutchinson_trace",
+    "hutchinson_trace_and_diagonal",
+    "inspect_run",
     "inv",
     "inverse",
     "is_debug",
@@ -142,10 +173,15 @@ __all__ = [
     "is_square",
     "is_symmetric",
     "kron",
+    "lanczos_bidiag",
+    "lanczos_eigh",
+    "lanczos_matrix_function",
+    "lanczos_tridiag",
     "lcholesky",
     "ldet",
     "leigh",
     "lexp",
+    "linop_graph",
     "linverse",
     "llog",
     "log",
@@ -154,23 +190,31 @@ __all__ = [
     "lpow",
     "lpsolve",
     "lqr",
+    "lsmr_solve",
     "lsolve",
     "lsqrt",
+    "lu_factor",
+    "lu_solve",
     "ones",
     "pinv",
     "pinverse",
     "pow",
+    "psolve",
+    "qr",
     "set_debug",
     "slogdet",
+    "slq",
+    "slq_logdet",
     "solve",
-    # Element-wise / Functions
     "sqrt",
+    "stochastic_lanczos_quadrature",
     "svd",
+    "svd_partial",
     "symmetrize",
     "todense",
     "toeplitz",
+    "topk_eigh",
     "trace",
-    # Structure Operations
     "transpose",
     "validate",
     "zeros",
@@ -190,7 +234,7 @@ def as_linop(a: Any) -> LinearOperator:
     return _array_module.as_linop(a)
 
 
-def todense(a: LinearyOperatorLike) -> jax.Array:
+def todense(a: LinearlyOperatorLike) -> jax.Array:
     """Convert operator to dense matrix."""
     return _array_module.todense(a)
 
@@ -246,32 +290,42 @@ def diag(v: jax.Array) -> LinearOperator:
 # --- Structure / Arithmetic wrappers ---
 
 
-def transpose(a: LinearyOperatorLike) -> LinearOperator:
+def transpose(a: LinearlyOperatorLike) -> LinearOperator:
     """Return the transpose of a linear operator."""
     return ensure_linop(a).T
 
 
-def inv(a: LinearyOperatorLike) -> LinearOperator:
-    """Compute the inverse of a linear operator (lazy)."""
-    return Inverse(ensure_linop(a))
+def inv(a: LinearlyOperatorLike) -> LinearOperator:
+    """Compute the inverse of a linear operator.
+
+    Uses the exact structured inverse when one is registered (e.g. the
+    Woodbury form for :class:`IsotropicScalingPlusSymmetricLowRank`) and a
+    lazy :class:`InverseLinearOperator` otherwise. Same as
+    ``inverse(a, method="exact")``.
+    """
+    return linverse(ensure_linop(a))
 
 
-def pinv(a: LinearyOperatorLike) -> LinearOperator:
-    """Compute the pseudo-inverse of a linear operator (lazy)."""
-    return PseudoInverse(ensure_linop(a))
+def pinv(a: LinearlyOperatorLike) -> LinearOperator:
+    """Compute the pseudo-inverse of a linear operator.
+
+    Uses a structured pseudo-inverse when one is registered, and a lazy
+    :class:`PseudoInverseLinearOperator` otherwise.
+    """
+    return lpinverse(ensure_linop(a))
 
 
-def kron(a: LinearyOperatorLike, b: LinearyOperatorLike) -> LinearOperator:
+def kron(a: LinearlyOperatorLike, b: LinearlyOperatorLike) -> LinearOperator:
     """Compute the Kronecker product of two linear operators."""
     return Kronecker(ensure_linop(a), ensure_linop(b))
 
 
-def block_diag(*opers: LinearyOperatorLike) -> LinearOperator:
+def block_diag(*opers: LinearlyOperatorLike) -> LinearOperator:
     """Construct a block diagonal operator from input operators."""
-    return BlockDiagonal([ensure_linop(op) for op in opers])
+    return BlockDiagonal(*(ensure_linop(op) for op in opers))
 
 
-def bmat(blocks: list[list[LinearyOperatorLike]]) -> LinearOperator:
+def bmat(blocks: list[list[LinearlyOperatorLike]]) -> LinearOperator:
     """Construct a block matrix from a list of lists of operators."""
     linop_blocks = [[ensure_linop(op) for op in row] for row in blocks]
     return BlockMatrix(linop_blocks)
@@ -284,16 +338,14 @@ def toeplitz(c: jax.Array, r: jax.Array | None = None) -> LinearOperator:
     """
     if r is not None:
         msg = "Asymmetric Toeplitz not yet supported via simple wrapper."
-        raise NotImplementedError(
-            msg
-        )
+        raise NotImplementedError(msg)
     return Toeplitz(c)
 
 
 # --- Linear Algebra Functions (Canonical Wrappers) ---
 
 
-def trace(a: LinearyOperatorLike, method: str = "auto", **kwargs) -> jax.Array:
+def trace(a: LinearlyOperatorLike, method: str = "auto", **kwargs) -> jax.Array:
     """Compute the trace of a linear operator.
 
     Args:
@@ -303,20 +355,25 @@ def trace(a: LinearyOperatorLike, method: str = "auto", **kwargs) -> jax.Array:
     op = ensure_linop(a)
     m = config.resolve_method("trace", op, method)
 
+    # `auto` picks Hutchinson for large operators, but that needs a PRNG key.
+    # Without one, fall back to the exact path rather than failing a plain
+    # `trace(a)` call purely because the operator is big.
+    if m == "hutchinson" and method == "auto" and kwargs.get("key") is None:
+        m = "exact"
+
     if m == "hutchinson":
         return _trace_module.trace(op, method="hutchinson", **kwargs)
     return _trace_module.trace(op, **kwargs)
 
 
-def det(a: LinearyOperatorLike) -> jax.Array:
+def det(a: LinearlyOperatorLike) -> jax.Array:
     """Compute determinant."""
     from linox.linalg.determinants import det as _det
+
     return _det(ensure_linop(a))
 
 
-def slogdet(
-    a: LinearyOperatorLike, method: str = "auto", **kwargs
-) -> tuple[jax.Array, jax.Array]:
+def slogdet(a: LinearlyOperatorLike, method: str = "auto", **kwargs) -> tuple[jax.Array, jax.Array]:
     """Compute sign and log of determinant.
 
     Args:
@@ -327,12 +384,19 @@ def slogdet(
 
     op = ensure_linop(a)
     m = config.resolve_method("slogdet", op, method)
+
+    # As in `trace`: SLQ needs a PRNG key, so an `auto` resolution that lands
+    # there without one falls back to the exact path.
+    if m == "slq" and method == "auto" and kwargs.get("key") is None:
+        m = "exact"
+
     return _slogdet(op, method=m, **kwargs)
 
 
-def logdet(a: LinearyOperatorLike) -> jax.Array:
+def logdet(a: LinearlyOperatorLike) -> jax.Array:
     """Compute log of determinant."""
     from linox.linalg.determinants import logdet as _logdet
+
     return _logdet(ensure_linop(a))
 
 
@@ -367,37 +431,136 @@ def _has_structured_solver(op: LinearOperator) -> bool:
     return False
 
 
+def _is_dense_storage(op: LinearOperator) -> bool:
+    """Whether ``op`` is a dense matrix, possibly scaled or inverted."""
+    if isinstance(op, Matrix):
+        return True
+    if isinstance(op, ScaledLinearOperator | InverseLinearOperator):
+        return _is_dense_storage(op.operator)
+    return False
+
+
+# LSMR termination codes that mean "converged"; see `linox.linalg.approx.lsmr`.
+# 0 means the loop exited on the iteration cap, 3 means the conditioning limit
+# was hit -- neither is a usable answer.
+_LSMR_RESULT_FROM_ISTOP = {
+    0: _RESULTS.max_steps_reached,
+    3: _RESULTS.conlim,
+}
+
+#: Relative-residual threshold for iterative solvers that report no status of
+#: their own. Deliberately loose -- it is a "this is obviously not a solution"
+#: guard, not a convergence criterion. Currently unused: every iterative path
+#: now reports its own outcome. Kept for solvers added later that do not.
+_ITERATIVE_RESIDUAL_RTOL = 1e-2
+
+
 def solve(
-    a: LinearyOperatorLike, b: jax.Array, method: str = "auto", **kwargs
-) -> jax.Array:
+    a: LinearlyOperatorLike,
+    b: jax.Array,
+    method: str = "auto",
+    *,
+    throw: bool = True,
+    return_info: bool = False,
+    residual_rtol: float = 1e-5,
+    **kwargs,
+) -> jax.Array | tuple[jax.Array, Solution]:
     """Solve linear system Ax = b.
 
     Args:
         a: Linear operator.
         b: Right-hand side vector/matrix.
-        method: Solver method ("exact", "lsmr", "cg", "auto").
+        method: Solver method ("exact", "lsmr", "cg", "auto"). ``"cg"`` uses
+            linox's own preconditioned conjugate gradients, which requires a
+            symmetric positive-definite operator and accepts a
+            ``preconditioner=`` operator.
+        throw: Raise :class:`~linox.linalg.solution.LinearSolveError` when the
+            solve fails (the default). Pass ``False`` to accept whatever the
+            solver produced. Under ``jax.jit`` the outcome is a tracer and
+            cannot be raised at trace time, so the failure is reported by a
+            runtime callback instead -- branch on ``info.result`` if you need
+            to handle it inside the computation.
+        return_info: Also return a :class:`~linox.linalg.solution.Solution`
+            carrying the outcome code and solver diagnostics.
+        residual_rtol: Relative residual above which a square solve is judged
+            to have failed. A singular direct solve typically returns finite,
+            enormous values rather than NaN, so the residual is the only
+            reliable detector.
+
+    Returns
+    -------
+        ``x``, or ``(x, info)`` when ``return_info=True``.
+
+    Raises
+    ------
+    LinearSolveError
+        If the solve failed and ``throw=True``.
     """
     op = ensure_linop(a)
     b = jnp.asarray(b)
 
     m = config.resolve_method("solve", op, method)
 
-    if m == "exact" or _has_structured_solver(op):
-        return _lsolve_impl(op, b, **kwargs)
-    if m == "lsmr":
-        from linox.linalg.approx.lsmr import lsmr_solve
-        x, _ = lsmr_solve(op, b, **kwargs)
-        return x
-    if m in {"cg", "conjugate_gradient"}:
-        x, _ = jax.scipy.sparse.linalg.cg(op, b, **kwargs)
-        return x
+    stats: dict[str, jax.Array] = {}
+    result: _RESULTS | jax.Array | None = None
+    # Tolerance for the residual sanity check, or None to skip it because the
+    # solver reported its own outcome.
+    check_rtol: float | None = residual_rtol
 
-    # If auto resolution returned something else or we fell through
-    return _lsolve_impl(op, b, **kwargs)
+    if m == "exact" or _has_structured_solver(op):
+        x = _lsolve_impl(op, b, **kwargs)
+    elif m == "lsmr":
+        from linox.linalg.approx.lsmr import lsmr_solve
+
+        x, info = lsmr_solve(op, b, **kwargs)
+        stats = dict(info)
+        # LSMR reports its own termination code, and stops at *its* tolerance
+        # rather than machine precision. Second-guessing that with a tighter
+        # residual threshold would flag perfectly good converged solves.
+        result = _lsmr_result(info["istop"])
+        check_rtol = None
+    elif m in {"cg", "conjugate_gradient"}:
+        from linox.linalg.approx.cg import CG_CONVERGED, cg_solve
+
+        x, info = cg_solve(op, b, **kwargs)
+        stats = dict(info)
+        # Unlike `jax.scipy.sparse.linalg.cg`, this reports whether it
+        # converged, so the loose residual guard is no longer needed.
+        result = jnp.where(
+            jnp.asarray(info["istop"]) == CG_CONVERGED,
+            jnp.int32(_RESULTS.successful),
+            jnp.int32(_RESULTS.max_steps_reached),
+        )
+        check_rtol = None
+    else:
+        x = _lsolve_impl(op, b, **kwargs)
+
+    # Residual check for square systems. Rectangular ones legitimately have a
+    # nonzero residual (that is least squares, not failure), so skip them.
+    if check_rtol is not None and is_square(op):
+        result, residual = _residual_result(op, x, b, rtol=check_rtol)
+        stats = {**stats, "residual": residual}
+
+    if result is None:
+        result = _RESULTS.successful
+
+    _check_result(result, throw=throw, detail=f"operator: {op}")
+
+    if return_info:
+        return x, Solution(value=x, result=result, stats=stats)
+    return x
+
+
+def _lsmr_result(istop: jax.Array) -> jax.Array:
+    """Map an LSMR termination code onto a :class:`RESULTS` value."""
+    result = jnp.int32(_RESULTS.successful)
+    for code, outcome in _LSMR_RESULT_FROM_ISTOP.items():
+        result = jnp.where(jnp.asarray(istop) == code, jnp.int32(outcome), result)
+    return result
 
 
 def eigh(
-    a: LinearyOperatorLike,
+    a: LinearlyOperatorLike,
     k: Int | None = None,
     subset_by_index: tuple[Int, Int] | None = None,
     method: str = "auto",
@@ -412,12 +575,10 @@ def eigh(
         method: "exact" or "lanczos".
     """
     m = config.resolve_method("eigh", ensure_linop(a), method)
-    return _spectral_module.eigh(
-        ensure_linop(a), k=k, subset_by_index=subset_by_index, method=m, **kwargs
-    )
+    return _spectral_module.eigh(ensure_linop(a), k=k, subset_by_index=subset_by_index, method=m, **kwargs)
 
 
-def svd(a: LinearyOperatorLike, **kwargs) -> tuple[jax.Array, jax.Array, jax.Array]:
+def svd(a: LinearlyOperatorLike, **kwargs) -> tuple[jax.Array, jax.Array, jax.Array]:
     """Singular Value Decomposition."""
     return _svd_impl(ensure_linop(a), **kwargs)
 
@@ -425,41 +586,55 @@ def svd(a: LinearyOperatorLike, **kwargs) -> tuple[jax.Array, jax.Array, jax.Arr
 # --- Element-wise / Function Application ---
 
 
-def sqrt(a: LinearyOperatorLike, method: str = "auto", **kwargs) -> LinearOperator:
-    """Matrix square root.
+def sqrt(a: LinearlyOperatorLike, method: str = "auto", **kwargs) -> LinearOperator:
+    """Matrix square root factor.
+
+    Returns an operator ``S`` satisfying ``S @ S.T == a``. Note this is a
+    *factor*, not necessarily the symmetric principal square root: the exact
+    path returns whatever structured factorisation is available for the
+    operator (a Cholesky factor for a dense :class:`Matrix`, the elementwise
+    root for a :class:`Diagonal`, and so on). Request ``method="lanczos"``
+    to get the principal square root ``a**(1/2)`` via a Krylov method.
+
+    With ``method="auto"``, operators larger than
+    :func:`linox.config.get_max_dense_n` use a structured exact factor when
+    one exists, and the Lanczos square root otherwise. A dense
+    :class:`Matrix` always takes the Lanczos path at that size.
 
     Args:
         a: Linear operator.
-        method: "exact" or "lanczos"/"newton".
+        method: One of ``"auto"``, ``"exact"``, ``"approx"``, ``"lanczos"``.
     """
     op = ensure_linop(a)
     m = config.resolve_method("sqrt", op, method)
 
-    if m == "exact":
-        return _lsqrt_impl(op)
-    if m == "lanczos":
-        # Try exact structured dispatch first; fall back to Lanczos only
-        # if no structured implementation exists.
-        try:
-            return _lsqrt_impl(op)
-        except NotImplementedError:
-            pass
+    if m in {"lanczos", "approx"}:
+        # An explicit approximate request is honoured as given. Only when
+        # `auto` resolution picked the Krylov path do we prefer a structured
+        # exact factorisation if one happens to exist -- but not for a dense
+        # `Matrix`, whose "exact" rule is a full O(n^3) Cholesky, which is
+        # what the large-n heuristic is avoiding.
+        if method == "auto" and not _is_dense_storage(op):
+            try:
+                return _lsqrt_impl(op)
+            except NotImplementedError:
+                pass
         return _functions_module.sqrt(op, method="lanczos", **kwargs)
 
     return _lsqrt_impl(op)
 
 
-def log(a: LinearyOperatorLike, **kwargs) -> LinearOperator:
+def log(a: LinearlyOperatorLike, **kwargs) -> LinearOperator:
     """Matrix logarithm."""
     return _functions_module.log(ensure_linop(a), **kwargs)
 
 
-def exp(a: LinearyOperatorLike, **kwargs) -> LinearOperator:
+def exp(a: LinearlyOperatorLike, **kwargs) -> LinearOperator:
     """Matrix exponential."""
     return _functions_module.exp(ensure_linop(a), **kwargs)
 
 
-def pow(a: LinearyOperatorLike, p: float, **kwargs) -> LinearOperator:
+def pow(a: LinearlyOperatorLike, p: float, **kwargs) -> LinearOperator:
     """Matrix power."""
     return _functions_module.pow(ensure_linop(a), p, **kwargs)
 
@@ -474,7 +649,7 @@ linverse = linverse
 # --- Implementation details for wrappers ---
 
 
-def inverse(a: LinearyOperatorLike, method: str = "auto", **kwargs) -> LinearOperator:
+def inverse(a: LinearlyOperatorLike, method: str = "auto", **kwargs) -> LinearOperator:
     """Compute the inverse of a linear operator.
 
     Args:
@@ -487,6 +662,17 @@ def inverse(a: LinearyOperatorLike, method: str = "auto", **kwargs) -> LinearOpe
     if m == "exact":
         return linverse(op)
 
+    # As in `sqrt`: when `auto` resolution picked the approximate path only
+    # because the operator is large, still prefer an exact structured inverse
+    # (or a lazy inverse backed by a structured solver) if one exists. An
+    # explicit approximate request is honoured as given.
+    # A dense `Matrix` also has an "exact" rule, but that is a full O(n^3)
+    # `jnp.linalg.inv` -- exactly what the large-n heuristic is avoiding.
+    if method == "auto" and not _is_dense_storage(op):
+        exact = linverse(op)
+        if type(exact) is not InverseLinearOperator or _has_structured_solver(op):
+            return exact
+
     if m == "approx":
         # Default to LSMR for approximate inverse
         m = "lsmr"
@@ -495,7 +681,7 @@ def inverse(a: LinearyOperatorLike, method: str = "auto", **kwargs) -> LinearOpe
     return InverseLinearOperator(op, method=m, solver_options=kwargs)
 
 
-def pinverse(a: LinearyOperatorLike, method: str = "auto", **kwargs) -> LinearOperator:
+def pinverse(a: LinearlyOperatorLike, method: str = "auto", **kwargs) -> LinearOperator:
     """Compute the pseudo-inverse of a linear operator."""
     op = ensure_linop(a)
     # Similar method resolution could apply

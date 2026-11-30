@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import sys
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -28,6 +29,8 @@ _DEBUG_HOOK: CallableType[[DebugEvent], None] | None = None
 
 @dataclass(frozen=True)
 class DebugEvent:
+    """A single debug or profiling event emitted by the library."""
+
     kind: str  # e.g. "densify", "solve_fallback", "eigh_dense"
     msg: str
     op_type: str | None = None
@@ -38,7 +41,6 @@ class DebugEvent:
     t: float = 0.0
     duration: float | None = None
     phase: str | None = None  # "start" or "end"
-
 
 
 @contextlib.contextmanager
@@ -53,7 +55,6 @@ def profile(kind: str, msg: str, **kwargs) -> None:
         t1 = time.time()
         # emit end event with duration
         emit(DebugEvent(kind=kind, msg=msg, phase="end", t=t1, duration=t1 - t0, **kwargs))
-
 
 
 def set_debug(value: bool) -> None:
@@ -89,9 +90,10 @@ def warn(msg: str, *, prefix: str = "Warning") -> None:
         msg: Message to print.
         prefix: Optional prefix for the message, defaults to 'Warning'.
     """
-    emit(DebugEvent(kind="warn", msg=f"{prefix}: {msg}"))
+    text = f"{prefix}: {msg}"
+    emit(DebugEvent(kind="warn", msg=text))
     if _DEBUG:
-        pass
+        print(text, file=sys.stderr)
 
 
 _MAX_DENSE_N: int = 2000
@@ -132,6 +134,35 @@ def set_default_method(operation: str, method: str) -> None:
     _DEFAULT_METHODS[operation] = method
 
 
+#: Method names each operation accepts. Anything outside these sets is a typo
+#: on the caller's part, and silently falling back to the default hides real
+#: bugs (e.g. ``sqrt(a, method="lanczos")`` quietly returning the exact result).
+VALID_METHODS: dict[str, frozenset[str]] = {
+    "trace": frozenset({"auto", "exact", "hutchinson"}),
+    "slogdet": frozenset({"auto", "exact", "slq"}),
+    "solve": frozenset({"auto", "exact", "lsmr", "cg", "conjugate_gradient"}),
+    "inverse": frozenset({"auto", "exact", "approx", "lsmr", "cg"}),
+    "sqrt": frozenset({"auto", "exact", "approx", "lanczos"}),
+    "eigh": frozenset({"auto", "exact", "approx", "lanczos"}),
+    "pinverse": frozenset({"auto", "exact"}),
+}
+
+
+def validate_method(operation: str, requested_method: str) -> str:
+    """Check ``requested_method`` against the methods ``operation`` supports.
+
+    Raises
+    ------
+    ValueError
+        If the method is not one this operation understands.
+    """
+    valid = VALID_METHODS.get(operation)
+    if valid is not None and requested_method not in valid:
+        msg = f"Unknown method {requested_method!r} for operation {operation!r}. Valid methods are: {', '.join(sorted(valid))}."
+        raise ValueError(msg)
+    return requested_method
+
+
 def resolve_method(operation: str, op: AnyType, requested_method: str) -> str:
     """Resolve the execution method based on request, config, and operator properties.
 
@@ -148,7 +179,14 @@ def resolve_method(operation: str, op: AnyType, requested_method: str) -> str:
     Returns
     -------
         The resolved method name (e.g. 'exact', 'lanczos', 'cg').
+
+    Raises
+    ------
+    ValueError
+        If ``requested_method`` is not valid for ``operation``.
     """
+    validate_method(operation, requested_method)
+
     if requested_method != "auto":
         return requested_method
 

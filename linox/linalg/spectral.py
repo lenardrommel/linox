@@ -299,9 +299,14 @@ def svd_partial(
     S = S_small[:k]
     Vt_small = Vt_small[:k, :]
 
-    # Project back to original space
-    U = U_bi @ U_small
-    Vt = Vt_small @ V_bi.T
+    # Project back to original space.
+    #
+    # The Golub-Kahan recurrence produces `A^T U_bi = V_bi B`, i.e.
+    # `A ~= U_bi @ B.T @ V_bi.T`. Substituting `B = U_small S Vt_small` gives
+    # `A ~= (U_bi @ Vt_small.T) S (U_small.T @ V_bi.T)`, so the left/right
+    # factors of the small SVD attach to the *opposite* Krylov basis.
+    U = U_bi @ Vt_small.T
+    Vt = (V_bi @ U_small).T
 
     return U, S, Vt
 
@@ -344,7 +349,7 @@ def eigh(
         # We'll use kwargs or default to largest.
         # Note: topk_eigh returns (vals, vecs, info)
         vals, vecs, _ = topk_eigh(op, k=k, largest=largest)
-        
+
         # Sort ascending to match standard eigh convention if needed?
         # Standard eigh returns ascending. topk_eigh(largest=True) returns descending.
         # If the user wants standard eigh behavior, we should verify.

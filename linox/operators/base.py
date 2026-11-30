@@ -1,3 +1,5 @@
+"""The :class:`LinearOperator` base class."""
+
 # _linear_operator.py
 
 import operator
@@ -121,16 +123,16 @@ class LinearOperator:
         return False
 
     def __repr__(self) -> str:
-        return (
-            f"<{self.__class__.__name__} with shape={self.shape}, dtype={self.dtype}>"
-        )
+        return f"<{self.__class__.__name__} with shape={self.shape}, dtype={self.dtype}>"
 
     def graph(self, **kwargs):
+        """Return this operator's structure as a tree of :class:`LinOpNode`."""
         from linox.utils.debug import linop_graph
 
         return linop_graph(self, **kwargs)
 
     def graph_str(self, **kwargs):
+        """Return this operator's structure as a printable tree."""
         return self.graph(**kwargs).pretty()
 
     ########################################################################
@@ -138,6 +140,7 @@ class LinearOperator:
     ########################################################################
 
     def todense(self) -> jnp.ndarray:
+        """Materialize this operator as a dense array."""
         if config.get_warn_on_densify():
             config.warn(f"Linear operator {self} is densed.", prefix="PerformanceWarning")
 
@@ -160,16 +163,35 @@ class LinearOperator:
     def _matmul(self, other: jnp.ndarray) -> jnp.ndarray:
         return self._todense() @ other
 
-
     def transpose(self) -> "LinearOperator":
-        return self._todense().swapaxes(-1, -2)
+        """Return the transpose of this operator.
 
-    @property
-    def T(self) -> "LinearOperator":
+        Subclasses that know their own structure should override this and
+        return it (``Diagonal`` returns itself, ``Kronecker`` returns a
+        ``Kronecker`` of transposed factors, and so on). The default is a lazy
+        wrapper that derives the adjoint from the forward matvec, so it never
+        materialises the dense matrix.
+        """
         from linox.operators.arithmetic import (
             TransposedLinearOperator,
         )
 
+        return TransposedLinearOperator(self)
+
+    @property
+    def T(self) -> "LinearOperator":
+        """Return the transpose of this operator, preserving structure where possible."""
+        from linox.operators.arithmetic import (
+            TransposedLinearOperator,
+        )
+
+        # Prefer a subclass's structured transpose (e.g. Diagonal -> itself,
+        # Sym/PSD -> itself) so the operator's structure survives `.T`. The
+        # base implementation returns a dense array rather than an operator,
+        # in which case fall back to the lazy wrapper.
+        transposed = self.transpose()
+        if isinstance(transposed, LinearOperator):
+            return transposed
         return TransposedLinearOperator(self)
 
     ########################################################################
@@ -181,15 +203,18 @@ class LinearOperator:
 
         return lneg(self)
 
-    def __add__(
-        self, other: "LinearOperator"
-    ) -> "LinearOperator":  # Here the package uses a BinaryOperandType
+    def __add__(self, other: "LinearOperator") -> "LinearOperator":  # Here the package uses a BinaryOperandType
         from .arithmetic import ladd
 
         return ladd(self, other)
 
-    def __radd__(self, other: "LinearOperator") -> "LinearOperator":
-        return self.__add__(other, self)
+    def __radd__(self, other: BinaryOperandType) -> "LinearOperator":
+        from .arithmetic import ladd
+
+        # Addition is commutative, so reuse the forward dispatch: it carries
+        # the (LinearOperator, Array) methods that the reversed argument order
+        # would not resolve.
+        return ladd(self, other)
 
     def __sub__(self, other: BinaryOperandType) -> "LinearOperator":
         from .arithmetic import lsub
@@ -218,6 +243,7 @@ class LinearOperator:
 
     def __matmul__(self, other: BinaryOperandType) -> "LinearOperator":
         from .arithmetic import lmatmul
+
         flatten = False
         operand = other
         if isinstance(other, (jax.Array, np.ndarray)):
@@ -242,15 +268,11 @@ class LinearOperator:
     def __rmatmul__(self, other: BinaryOperandType) -> "LinearOperator":
         from linox.operators.arithmetic import lmatmul
 
-
         # lazy evaluation
         isLazyEvaluation = True
 
         if other.shape[-1] != self.shape[-2]:
-            msg = (
-                f"expected other.shape[-1] to be {other.shape[-1]}, "
-                f"got {self.shape[-2]} instead."
-            )
+            msg = f"expected other.shape[-1] to be {other.shape[-1]}, got {self.shape[-2]} instead."
             raise ValueError(msg)
 
         if len(other.shape) > 2:
@@ -262,13 +284,10 @@ class LinearOperator:
             isLazyEvaluation = False
 
         res = lmatmul(other, self)
-        return (
-            res
-            if isLazyEvaluation
-            else (res[0, :] if isinstance(res, jnp.ndarray) else res._todense()[0])
-        )
+        return res if isLazyEvaluation else (res[0, :] if isinstance(res, jnp.ndarray) else res._todense()[0])
 
     def __call__(self, arr: BinaryOperandType) -> "LinearOperator":
+        """Apply this operator, equivalent to ``self @ arr``."""
         return self @ arr
 
     @classmethod

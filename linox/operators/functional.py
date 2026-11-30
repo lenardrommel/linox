@@ -1,3 +1,4 @@
+"""Lazy matrix functions ``f(A)`` of a linear operator."""
 
 from collections.abc import Callable
 
@@ -40,13 +41,14 @@ class MatrixFunctionLinearOperator(LinearOperator):
             method = "lanczos" if getattr(self.operator, "is_symmetric", False) else "arnoldi"
 
         if method == "lanczos":
-            fn = lambda col: lanczos_matrix_function(
-                self.operator, col, self.func, self.num_iters
-            )
+
+            def fn(col):
+                return lanczos_matrix_function(self.operator, col, self.func, self.num_iters)
+
         elif method == "arnoldi":
-            fn = lambda col: arnoldi_matrix_function(
-                self.operator, col, self.func, self.num_iters
-            )
+
+            def fn(col):
+                return arnoldi_matrix_function(self.operator, col, self.func, self.num_iters)
         else:
             msg = f"Unknown MatrixFunction method: {method}"
             raise ValueError(msg)
@@ -61,21 +63,20 @@ class MatrixFunctionLinearOperator(LinearOperator):
         A_dense = self.operator.todense()
         # For symmetric A, use eigh
         if getattr(self.operator, "is_symmetric", False):
-             w, V = jax.scipy.linalg.eigh(A_dense)
-             return V @ jnp.diag(self.func(w)) @ V.T
+            w, V = jax.scipy.linalg.eigh(A_dense)
+            return V @ jnp.diag(self.func(w)) @ V.T
 
         # General case (requires scipy on CPU usually, or approx)
         # JAX doesn't have partial funm generically for dense except via eig/eigh
         # jax.scipy.linalg.expm exists, but not logm/sqrtm in JAX core cleanly on all backends?
         # We'll use diagonalization assumption for now.
-        w, V = jax.linalg.eig(A_dense)
+        w, V = jnp.linalg.eig(A_dense)
         return V @ jnp.diag(self.func(w)) @ jnp.linalg.inv(V)
 
-    def _transpose(self) -> LinearOperator:
+    def transpose(self) -> LinearOperator:
+        """Return the transpose of this operator."""
         # f(A)^T = f(A^T) ?
         # If A is symmetric, A=A^T, f(A) symmetric.
         # If A normal, yes.
         # Approximation: return MatrixFunction(A.T, func)
-        return MatrixFunctionLinearOperator(
-            self.operator.T, self.func, self.method, self.num_iters, self.dtype
-        )
+        return MatrixFunctionLinearOperator(self.operator.T, self.func, self.method, self.num_iters, self.dtype)

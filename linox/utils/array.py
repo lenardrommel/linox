@@ -16,7 +16,25 @@ if TYPE_CHECKING:
     from linox.operators.base import LinearOperator
 
 
-__all__ = ["_broadcast_shapes", "as_linop", "as_scalar", "as_shape"]
+__all__ = [
+    "_broadcast_shapes",
+    "as_linop",
+    "as_scalar",
+    "as_shape",
+    "default_floating_dtype",
+]
+
+
+def default_floating_dtype() -> DTypeLike:
+    """Return the floating dtype JAX is currently configured to produce.
+
+    ``float64`` when ``jax_enable_x64`` is set, ``float32`` otherwise. Operators
+    that synthesise their own values -- ``Identity``, ``Zero``, ``Ones``,
+    ``Permutation`` -- must default to this rather than hard-coding
+    ``float32``, which silently narrowed results for anyone working in double
+    precision.
+    """
+    return jnp.float64 if jax.config.jax_enable_x64 else jnp.float32
 
 
 def as_shape(x: ShapeLike, ndim: numbers.Integral | None = None) -> ShapeType:
@@ -34,10 +52,7 @@ def as_shape(x: ShapeLike, ndim: numbers.Integral | None = None) -> ShapeType:
             If ``x`` does not feature the required number of dimensions.
     """
     # Handle JAX traced values
-    if isinstance(x, tuple) and all(
-        isinstance(item, int | numbers.Integral | jnp.integer) or hasattr(item, "aval")
-        for item in x
-    ):
+    if isinstance(x, tuple) and all(isinstance(item, int | numbers.Integral | jnp.integer) or hasattr(item, "aval") for item in x):
         shape = tuple(int(item) for item in x) if any(isinstance(item, jnp.ndarray) for item in x) else x
     elif isinstance(x, int | numbers.Integral | jnp.integer):
         shape = (int(x),)
@@ -48,11 +63,7 @@ def as_shape(x: ShapeLike, ndim: numbers.Integral | None = None) -> ShapeType:
             msg = f"The given shape {x} must be an integer or an iterable of integers."
             raise TypeError(msg) from e
 
-        if not all(
-            isinstance(item, int | numbers.Integral | jnp.integer)
-            or hasattr(item, "aval")
-            for item in x
-        ):
+        if not all(isinstance(item, int | numbers.Integral | jnp.integer) or hasattr(item, "aval") for item in x):
             msg = f"The given shape {x} must only contain integer values."
             raise TypeError(msg)
 
@@ -116,6 +127,7 @@ def as_linop(x: LinearOperatorLike) -> "LinearOperator":
     # For arrays, wrap in Matrix
     if isinstance(x, (np.ndarray, jax.Array)):
         from linox.operators.dense import Matrix
+
         return Matrix(x)
 
     # Add Callable support.
