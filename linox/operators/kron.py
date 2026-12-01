@@ -504,9 +504,9 @@ class KroneckerSelectedEigenvectors(LinearOperator):
     where :math:`U_A = Q_A[:, \text{selected}_A]`, :math:`U_B = Q_B[:, \text{selected}_B]`.
 
     Args:
-        factor_vecs: List of (n_i, n_i) eigenvector matrices from each factor
-        selected_indices: List of k tuples specifying which eigenvector combinations
-        sort_indices: Sorting permutations applied to each factor's eigenvalues
+        factor_vecs: List of (n_i, n_i) eigenvector matrices in each factor's original column order
+        selected_indices: List of k tuples indexing the sorted eigenvalues
+        sort_indices: Permutations mapping sorted indices to original indices
     """
 
     def __init__(
@@ -526,18 +526,11 @@ class KroneckerSelectedEigenvectors(LinearOperator):
 
         sel_np = np.asarray(selected_indices, dtype=np.int32)  # (k, d)
 
-        # `factor_vecs` arrive with their columns ALREADY permuted into
-        # eigenvalue-sorted order (see `topk_eigh`), and `selected_indices`
-        # index into that same sorted order. Re-applying `sort_indices` here
-        # would permute a second time and select the wrong columns entirely --
-        # in practice the bottom of the spectrum instead of the top.
-        # `sort_indices` is retained only so callers can recover the mapping
-        # back to each factor's original eigenvector ordering.
         self._gathered = []
         for i in range(self._d):
-            # idx_sorted: (k,) -- indices into the already-sorted columns
             idx_sorted = jnp.asarray(sel_np[:, i])
-            self._gathered.append(self._factor_vecs[i][:, idx_sorted])
+            idx_original = self._sort_indices[i][idx_sorted]
+            self._gathered.append(self._factor_vecs[i][:, idx_original])
 
         dtype = factor_vecs[0].dtype
         super().__init__((self._n_total, self._k), dtype)
@@ -1037,11 +1030,13 @@ def topk_eigh(
 
         order = jnp.argsort(-w_safe) if largest else jnp.argsort(w_safe)  # (n,)
         w_sorted = w_safe[order]
-        Q_sorted = Q_dense[:, order]
 
         sort_indices.append(order)
         factor_eigs.append(w_sorted)
-        factor_vecs.append(Q_sorted)
+        # Keep eigenvectors in leigh's original column order (see KronTopkEighInfo).
+        # Consumers map a sorted index i to column order[i]; storing Q[:, order]
+        # here as well would apply the permutation twice.
+        factor_vecs.append(Q_dense)
 
         if return_full_eigs:
             full_factor_eigs.append(w_sorted)
