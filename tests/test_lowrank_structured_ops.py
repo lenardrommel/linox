@@ -52,6 +52,28 @@ def test_isotropic_plus_lowrank_solve_is_structured(no_densify, rhs_shape):
     np.testing.assert_allclose(linox.lsolve(A, b), jnp.linalg.solve(dense, b), rtol=1e-8)
 
 
+@pytest.mark.parametrize("max_dense_n", [10_000, 10])
+def test_api_solve_routes_to_structured_solver(no_densify, max_dense_n):
+    """Above the dense cutoff, linox.lsolve must use the closed form, not iterative LSMR."""
+    k1, k2, k3 = jax.random.split(jax.random.PRNGKey(4), 3)
+    U = _orthonormal(k1, 40, 5)
+    S = jnp.exp(jax.random.normal(k2, (5,)))
+    A = IsotropicScalingPlusSymmetricLowRank(1e-3, U, S)
+    b = jax.random.normal(k3, (40, 2))
+    dense = 1e-3 * jnp.eye(40) + U @ jnp.diag(S) @ U.T
+    old = config.get_max_dense_n()
+    config.set_max_dense_n(max_dense_n)
+    try:
+        x = linox.lsolve(A, b)
+        # Differentiable in the right-hand side (LSMR's while_loop is not, in reverse mode).
+        g = jax.grad(lambda v: jnp.sum(linox.lsolve(A, v) ** 2))(b)
+    finally:
+        config.set_max_dense_n(old)
+    np.testing.assert_allclose(x, jnp.linalg.solve(dense, b), rtol=1e-8)
+    Ainv = jnp.linalg.inv(dense)
+    np.testing.assert_allclose(g, 2 * Ainv.T @ (Ainv @ b), rtol=1e-6)
+
+
 def test_inverse_sqrt_is_structured(no_densify):
     k1, k2, k3 = jax.random.split(jax.random.PRNGKey(1), 3)
     U = _orthonormal(k1, 30, 4)

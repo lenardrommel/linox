@@ -409,13 +409,17 @@ def _has_structured_solver(op: LinearOperator) -> bool:
     """
     from linox.operators.factor import CholeskyFactor, PSDFromFactor, Triangular
     from linox.operators.isotropic import IsotropicAdditiveLinearOperator
-    from linox.operators.lowrank import PositiveDiagonalPlusSymmetricLowRank
+    from linox.operators.lowrank import (
+        IsotropicScalingPlusSymmetricLowRank,
+        PositiveDiagonalPlusSymmetricLowRank,
+    )
     from linox.operators.toeplitz import Toeplitz
 
     _STRUCTURED_TYPES = (
         Kronecker,
         Toeplitz,
         PositiveDiagonalPlusSymmetricLowRank,
+        IsotropicScalingPlusSymmetricLowRank,
         IsotropicAdditiveLinearOperator,
         Triangular,
         CholeskyFactor,
