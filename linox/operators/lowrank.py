@@ -257,6 +257,16 @@ def _(a: IsotropicScalingPlusSymmetricLowRank) -> IsotropicScalingPlusSymmetricL
     )
 
 
+@lsolve.dispatch
+def _(a: IsotropicScalingPlusSymmetricLowRank, b: jax.Array) -> jax.Array:
+    r"""Solve :math:`(\sigma I + U \text{diag}(S) U^T) x = b` with the closed-form inverse.
+
+    Assumes orthonormal columns of :math:`U` (as :func:`linverse` and :func:`lsqrt` do), so
+    the solve costs one application of a structured operator instead of a dense solve.
+    """
+    return linverse(a) @ b
+
+
 class PositiveDiagonalPlusSymmetricLowRank(AddLinearOperator):
     r"""Positive diagonal plus symmetric low rank operator.
 
