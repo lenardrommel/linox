@@ -424,7 +424,23 @@ def _(a: IsotropicAdditiveLinearOperator) -> LinearOperator:
 
 @slogdet.dispatch
 def _(a: IsotropicAdditiveLinearOperator) -> tuple[jax.Array, jax.Array]:
-    """Compute sign and logdet of sI + A using eigenvalues."""
+    """Compute sign and logdet of sI + A using eigenvalues.
+
+    For a low-rank ``A = U diag(S) U^T`` (``U`` need not be orthonormal) this uses the matrix
+    determinant lemma instead, ``det(sI + U S U^T) = s^n det(I_k + S U^T U / s)``: a ``k x k``
+    determinant, no ``n x n`` eigendecomposition, and differentiable in ``U``, ``S`` and ``s``.
+    """
+    from linox.operators.lowrank import SymmetricLowRank
+
+    if isinstance(a.operator, SymmetricLowRank):
+        U, S = a.operator.U, a.operator.S
+        s = a.s.scalar
+        n = U.shape[0]
+        inner = jnp.eye(S.shape[0], dtype=U.dtype) + (S[:, None] * (U.T @ U)) / s
+        sign_inner, logdet_inner = jnp.linalg.slogdet(inner)
+        sign = sign_inner * jnp.sign(s) ** n
+        return sign, n * jnp.log(jnp.abs(s)) + logdet_inner
+
     a._ensure_eigh()
 
     _Q, S = a.Q, a.S
