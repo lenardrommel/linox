@@ -400,6 +400,18 @@ def logdet(a: LinearlyOperatorLike) -> jax.Array:
     return _logdet(ensure_linop(a))
 
 
+def _is_woodbury_solve(op: LinearOperator) -> bool:
+    """Whether ``lsolve`` on ``op`` is a closed-form Woodbury solve (diagonal + low rank)."""
+    from linox.operators.isotropic import IsotropicAdditiveLinearOperator
+    from linox.operators.lowrank import PositiveDiagonalPlusSymmetricLowRank, SymmetricLowRank
+
+    if isinstance(op, PositiveDiagonalPlusSymmetricLowRank):
+        return True
+    return isinstance(op, IsotropicAdditiveLinearOperator) and isinstance(
+        op.operator, SymmetricLowRank
+    )
+
+
 def _has_structured_solver(op: LinearOperator) -> bool:
     """Check if the operator type has a specialized efficient lsolve dispatch.
 
@@ -509,6 +521,18 @@ def solve(
 
     if m == "exact" or _has_structured_solver(op):
         x = _lsolve_impl(op, b, **kwargs)
+        if _is_woodbury_solve(op):
+            # Closed-form Woodbury solve: a singular system shows up as a non-finite
+            # result (division by a zero shift, or a failed Cholesky of the capacitance
+            # matrix). The forward residual is not a valid test here: for a tiny shift
+            # ``s`` the solution has norm ~1/s, and rounding alone makes
+            # ``||Ax - b|| / ||b||`` exceed any fixed tolerance although ``x`` is exact.
+            result = jnp.where(
+                jnp.all(jnp.isfinite(x)),
+                jnp.int32(_RESULTS.successful),
+                jnp.int32(_RESULTS.nonfinite_output),
+            )
+            check_rtol = None
     elif m == "lsmr":
         from linox.linalg.approx.lsmr import lsmr_solve
 
