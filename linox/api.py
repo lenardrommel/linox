@@ -410,6 +410,16 @@ def _is_woodbury_solve(op: LinearOperator) -> bool:
     return isinstance(op, IsotropicAdditiveLinearOperator) and isinstance(op.operator, SymmetricLowRank)
 
 
+def _is_woodbury_solve(op: LinearOperator) -> bool:
+    """Whether ``lsolve`` on ``op`` is a closed-form Woodbury solve (diagonal + low rank)."""
+    from linox.operators.isotropic import IsotropicAdditiveLinearOperator
+    from linox.operators.lowrank import PositiveDiagonalPlusSymmetricLowRank, SymmetricLowRank
+
+    if isinstance(op, PositiveDiagonalPlusSymmetricLowRank):
+        return True
+    return isinstance(op, IsotropicAdditiveLinearOperator) and isinstance(op.operator, SymmetricLowRank)
+
+
 def _has_structured_solver(op: LinearOperator) -> bool:
     """Check if the operator type has a specialized efficient lsolve dispatch.
 
