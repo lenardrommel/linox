@@ -25,6 +25,13 @@ from .linalg.approx.lanczos import (
     lanczos_tridiag,
 )
 from .linalg.approx.lsmr import lsmr_solve
+from .linalg.approx.recycling import (
+    DeflationPreconditioner,
+    SpectralState,
+    recycling_solve,
+    ritz_pairs,
+    spectral_preconditioner,
+)
 from .linalg.approx.slq import slq, slq_logdet
 from .linalg.functions import stochastic_lanczos_quadrature
 from .linalg.solution import RESULTS, LinearSolveError, Solution
@@ -119,6 +126,7 @@ __all__ = [
     "BlockDiagonal",
     "BlockMatrix",
     "BlockMatrix2x2",
+    "DeflationPreconditioner",
     "Diagonal",
     "EigenD",
     "Identity",
@@ -139,6 +147,7 @@ __all__ = [
     "Scalar",
     "ScaledLinearOperator",
     "Solution",
+    "SpectralState",
     "Sym",
     "SymmetricLowRank",
     "Toeplitz",
@@ -201,11 +210,14 @@ __all__ = [
     "pow",
     "psolve",
     "qr",
+    "recycling_solve",
+    "ritz_pairs",
     "set_debug",
     "slogdet",
     "slq",
     "slq_logdet",
     "solve",
+    "spectral_preconditioner",
     "sqrt",
     "stochastic_lanczos_quadrature",
     "svd",
